@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArrowUpRight } from '@phosphor-icons/react'
 import { formatCuritibaTime } from './hooks'
 
 const NAV_ITEMS = [
@@ -148,7 +149,7 @@ export default function Menu({ profile, items = NAV_ITEMS }) {
             >
               <span className="curtain__number">{item.number}</span>
               <span className="curtain__label">{item.label}</span>
-              <span className="curtain__arrow" aria-hidden="true">{'↗\uFE0E'}</span>
+              <ArrowUpRight className="curtain__arrow" size="1em" weight="bold" aria-hidden="true" />
             </a>
           ))}
         </nav>

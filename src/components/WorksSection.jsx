@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ArrowLeft, ArrowRight, ArrowUpRight, ArrowsOutSimple, X } from '@phosphor-icons/react'
 import { clamp, useMediaQuery, usePrefersReducedMotion } from './hooks'
 
 const COVERS = {
@@ -21,6 +23,257 @@ function coverFor(work) {
   return COVERS[work.id] ?? work.images[0]
 }
 
+function PhotoLightbox({ photos, index, title, alt, onChange, onClose }) {
+  const rootRef = useRef(null)
+  const closeBtnRef = useRef(null)
+  const swipeRef = useRef({
+    active: false,
+    x: 0,
+    y: 0,
+    moved: false,
+    startedOnBackdrop: false,
+    captured: false,
+    pointerId: null,
+  })
+  const suppressClickRef = useRef(false)
+  const [dragX, setDragX] = useState(0)
+  const [isDragging, setIsDragging] = useState(false)
+  const photoTotal = photos.length
+
+  const stateRef = useRef({ index, photoTotal, onChange, onClose })
+  useEffect(() => {
+    stateRef.current = { index, photoTotal, onChange, onClose }
+  }, [index, photoTotal, onChange, onClose])
+
+  useEffect(() => {
+    const focusTimer = window.setTimeout(() => {
+      closeBtnRef.current?.focus({ preventScroll: true })
+    }, 40)
+
+    const onKeyDown = (event) => {
+      const { index: currentIndex, photoTotal: total, onChange: change, onClose: close } = stateRef.current
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        event.stopImmediatePropagation()
+        close()
+        return
+      }
+      if (total > 1 && event.key === 'ArrowRight') {
+        event.preventDefault()
+        event.stopPropagation()
+        change(currentIndex + 1)
+        return
+      }
+      if (total > 1 && event.key === 'ArrowLeft') {
+        event.preventDefault()
+        event.stopPropagation()
+        change(currentIndex - 1)
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.clearTimeout(focusTimer)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [])
+
+  const onPointerDown = (event) => {
+    if (event.target.closest?.('button')) return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    swipeRef.current = {
+      active: true,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+      startedOnBackdrop: event.target === event.currentTarget,
+      captured: false,
+      pointerId: event.pointerId,
+    }
+    suppressClickRef.current = false
+    setIsDragging(true)
+  }
+
+  const onPointerMove = (event) => {
+    const drag = swipeRef.current
+    if (!drag.active) return
+    const dx = event.clientX - drag.x
+    const dy = event.clientY - drag.y
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+      drag.moved = true
+      if (!drag.captured) {
+        drag.captured = true
+        try {
+          event.currentTarget.setPointerCapture?.(drag.pointerId)
+        } catch {
+          // pointer capture may fail on synthetic events
+        }
+      }
+    }
+    if (photoTotal > 1 && Math.abs(dx) > Math.abs(dy)) {
+      setDragX(dx)
+    }
+  }
+
+  const onPointerEnd = (event) => {
+    const drag = swipeRef.current
+    if (!drag.active) return
+    const dx = event.clientX - drag.x
+    const dy = event.clientY - drag.y
+    const wasMoved = drag.moved || Math.abs(dx) >= 10 || Math.abs(dy) >= 10
+    const startedOnBackdrop = drag.startedOnBackdrop
+    drag.active = false
+    setIsDragging(false)
+    setDragX(0)
+
+    if (wasMoved) {
+      suppressClickRef.current = true
+      if (photoTotal > 1 && Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+        onChange(dx < 0 ? index + 1 : index - 1)
+      }
+      return
+    }
+
+    if (event.type === 'pointerup' && event.pointerType === 'touch') {
+      suppressClickRef.current = true
+      drag.startedOnBackdrop = false
+      if (startedOnBackdrop) {
+        onClose()
+      }
+    }
+  }
+
+  const onStageClick = (event) => {
+    const startedOnBackdrop = swipeRef.current.startedOnBackdrop
+    swipeRef.current.startedOnBackdrop = false
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
+      return
+    }
+    if (startedOnBackdrop && event.target === event.currentTarget) {
+      onClose()
+    }
+  }
+
+  const onDialogKeyDown = (event) => {
+    if (event.key !== 'Tab') return
+    const root = rootRef.current
+    if (!root) return
+    const items = Array.from(root.querySelectorAll('button:not([disabled])')).filter(
+      (element) => element.getClientRects().length > 0,
+    )
+    if (!items.length) return
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+
+  return createPortal(
+    <div
+      className="photo-lightbox"
+      ref={rootRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${title} — visualização em tela cheia`}
+      onKeyDown={onDialogKeyDown}
+    >
+      <div className="photo-lightbox__top">
+        <div className="photo-lightbox__info">
+          <span className="photo-lightbox__counter" aria-live="polite">
+            {index + 1} / {photoTotal}
+          </span>
+          <span className="photo-lightbox__title">{title}</span>
+        </div>
+        <button
+          type="button"
+          className="photo-lightbox__close"
+          ref={closeBtnRef}
+          onClick={onClose}
+          aria-label="Fechar visualização em tela cheia"
+        >
+          <span className="photo-lightbox__close-label">Fechar</span>
+          <X size={14} weight="bold" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div
+        className="photo-lightbox__stage"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        onClick={onStageClick}
+      >
+        {photoTotal > 1 && (
+          <button
+            type="button"
+            className="photo-lightbox__nav photo-lightbox__nav--prev"
+            onClick={(event) => {
+              event.stopPropagation()
+              onChange(index - 1)
+            }}
+            aria-label={`Foto anterior de ${title}`}
+          >
+            <ArrowLeft size={20} weight="bold" aria-hidden="true" />
+          </button>
+        )}
+
+        <img
+          className={`photo-lightbox__img${isDragging ? ' is-dragging' : ''}`}
+          src={photos[index]}
+          alt={index === 0 ? alt : `${alt} — foto ${index + 1}`}
+          draggable="false"
+          style={dragX ? { transform: `translate3d(${dragX}px, 0, 0)` } : undefined}
+        />
+
+        {photoTotal > 1 && (
+          <button
+            type="button"
+            className="photo-lightbox__nav photo-lightbox__nav--next"
+            onClick={(event) => {
+              event.stopPropagation()
+              onChange(index + 1)
+            }}
+            aria-label={`Próxima foto de ${title}`}
+          >
+            <ArrowRight size={20} weight="bold" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {photoTotal > 1 && (
+        <div className="photo-lightbox__bar">
+          <button
+            type="button"
+            className="photo-lightbox__bar-btn"
+            onClick={() => onChange(index - 1)}
+            aria-label={`Foto anterior de ${title}`}
+          >
+            <ArrowLeft size={18} weight="bold" aria-hidden="true" />
+          </button>
+          <span className="photo-lightbox__bar-hint">Arraste para o lado</span>
+          <button
+            type="button"
+            className="photo-lightbox__bar-btn"
+            onClick={() => onChange(index + 1)}
+            aria-label={`Próxima foto de ${title}`}
+          >
+            <ArrowRight size={18} weight="bold" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+    </div>,
+    document.body,
+  )
+}
+
 function ProjectDialog({
   work,
   index,
@@ -31,12 +284,19 @@ function ProjectDialog({
   onRequestClose,
 }) {
   const closeRef = useRef(null)
+  const expandRef = useRef(null)
   const dialogRef = useRef(null)
   const panelRef = useRef(null)
   // A foto pertence ao trabalho: trocar de trabalho volta para a primeira sem
   // precisar de efeito de reset.
   const [photoState, setPhotoState] = useState({ workId: work.id, index: 0 })
   const photo = photoState.workId === work.id ? photoState.index : 0
+  const [lightboxState, setLightboxState] = useState({ workId: work.id, open: false })
+  const lightboxOpen = lightboxState.workId === work.id && lightboxState.open
+  const lightboxOpenRef = useRef(lightboxOpen)
+  useEffect(() => {
+    lightboxOpenRef.current = lightboxOpen
+  }, [lightboxOpen])
   const onRequestCloseRef = useRef(onRequestClose)
   useEffect(() => {
     onRequestCloseRef.current = onRequestClose
@@ -48,9 +308,10 @@ function ProjectDialog({
 
   // "AUDIOVISUAL · AUDIOVISUAL · PILOTO..." era o medium repetindo a categoria.
   const categoryLabel = work.category === 'teatro' ? 'TEATRO' : 'AUDIOVISUAL'
-  const mediumLabel = String(work.medium ?? '')
+  const rawMedium = String(work.medium ?? '')
     .replace(new RegExp(`^${categoryLabel}\\s*[·-]\\s*`, 'i'), '')
     .trim()
+  const mediumLabel = rawMedium.toUpperCase() === categoryLabel ? '' : rawMedium
   const meta = [categoryLabel, work.year, mediumLabel].filter(Boolean)
 
   useEffect(() => {
@@ -68,7 +329,7 @@ function ProjectDialog({
     // ESC fecha mesmo quando o foco saiu do dialogo (ex.: depois de arrastar
     // na imagem, o foco vai para o body).
     const onWindowKeyDown = (event) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || lightboxOpenRef.current) return
       event.preventDefault()
       onRequestCloseRef.current()
     }
@@ -96,7 +357,20 @@ function ProjectDialog({
     setPhotoState({ workId: work.id, index: next })
   }
 
-  const swipe = useRef({ active: false, axis: null, x: 0, y: 0 })
+  const openLightbox = () => {
+    setLightboxState({ workId: work.id, open: true })
+  }
+
+  const closeLightbox = () => {
+    setLightboxState({ workId: work.id, open: false })
+    window.requestAnimationFrame(() => {
+      expandRef.current?.focus?.({ preventScroll: true })
+    })
+  }
+
+  const swipe = useRef({ active: false, axis: null, x: 0, y: 0, captured: false, pointerId: null })
+  const didSwipeRef = useRef(false)
+  const lastTouchTapAtRef = useRef(0)
   const [dragging, setDragging] = useState(false)
   const [dragY, setDragY] = useState(0)
 
@@ -104,25 +378,40 @@ function ProjectDialog({
   const STEP_PX = 72
 
   const startSwipe = (event) => {
-    if (event.target.closest?.('.project-dialog__media-controls')) return
+    if (event.target.closest?.('.project-dialog__media-controls, .project-dialog__expand')) return
     if (event.pointerType === 'mouse' && event.button !== 0) return
-    swipe.current = { active: true, axis: null, x: event.clientX, y: event.clientY }
-    setDragging(true)
-    // Pode nao haver ponteiro ativo (gesto cancelado, evento sintetico).
-    try {
-      event.currentTarget.setPointerCapture?.(event.pointerId)
-    } catch {
-      // segue sem captura: o pointerup ainda chega no mesmo elemento
+    swipe.current = {
+      active: true,
+      axis: null,
+      x: event.clientX,
+      y: event.clientY,
+      captured: false,
+      pointerId: event.pointerId,
     }
+    didSwipeRef.current = false
+    setDragging(true)
   }
 
   // Arraste continuo: o painel acompanha o dedo e troca de trabalho ao cruzar
   // o passo, sem esperar soltar.
   const moveSwipe = (event) => {
     const drag = swipe.current
-    if (!drag.active || !mobile) return
+    if (!drag.active) return
     const dx = event.clientX - drag.x
     const dy = event.clientY - drag.y
+    if (Math.abs(dx) >= 8 || Math.abs(dy) >= 8) {
+      didSwipeRef.current = true
+      if (!drag.captured) {
+        drag.captured = true
+        // Pode nao haver ponteiro ativo (gesto cancelado, evento sintetico).
+        try {
+          event.currentTarget.setPointerCapture?.(drag.pointerId)
+        } catch {
+          // segue sem captura: o pointerup ainda chega no mesmo elemento
+        }
+      }
+    }
+    if (!mobile) return
     if (!drag.axis) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
       drag.axis = Math.abs(dy) > Math.abs(dx) ? 'y' : 'x'
@@ -153,9 +442,18 @@ function ProjectDialog({
     if (!drag.active) return
     const horizontal = event.clientX - drag.x
     const vertical = event.clientY - drag.y
+    const wasMoved = didSwipeRef.current || Math.abs(horizontal) >= 10 || Math.abs(vertical) >= 10
     drag.active = false
     setDragging(false)
     setDragY(0)
+
+    if (wasMoved) {
+      didSwipeRef.current = true
+    } else if (event.type === 'pointerup' && event.pointerType === 'touch') {
+      lastTouchTapAtRef.current = performance.now()
+      openLightbox()
+      return
+    }
 
     if (!mobile || drag.axis === 'x') {
       if (Math.abs(horizontal) < 40 || Math.abs(horizontal) < Math.abs(vertical)) return
@@ -166,6 +464,19 @@ function ProjectDialog({
 
     // No ultimo, arrastar para baixo fecha e devolve ao card correspondente.
     if (isLast && vertical >= 90) onRequestClose()
+  }
+
+  const handleMediaClick = (event) => {
+    if (event.target.closest?.('.project-dialog__media-controls, .project-dialog__expand')) return
+    if (performance.now() - lastTouchTapAtRef.current < 500) {
+      didSwipeRef.current = false
+      return
+    }
+    if (didSwipeRef.current) {
+      didSwipeRef.current = false
+      return
+    }
+    openLightbox()
   }
 
   const onKeyDown = (event) => {
@@ -208,6 +519,11 @@ function ProjectDialog({
     }
   }
 
+  const direction = work.direction?.trim()
+  const script = work.script?.trim()
+  const venue = work.venue?.trim()
+  const hasCredits = Boolean(direction || script || venue)
+
   return (
     <>
       <div className="project-dialog__scrim" onClick={onRequestClose} aria-hidden="true" />
@@ -225,15 +541,17 @@ function ProjectDialog({
         style={dragY ? { transform: `translateY(${dragY}px)` } : undefined}
       >
         <button className="project-dialog__close" type="button" onClick={onRequestClose} ref={closeRef}>
-          Fechar <span aria-hidden="true">{'✕\uFE0E'}</span>
+          Fechar <X size={12} weight="bold" aria-hidden="true" />
         </button>
 
         <div
           className={`project-dialog__media${dragging ? ' is-dragging' : ''}`}
+          data-cursor="click"
           onPointerDown={startSwipe}
           onPointerMove={moveSwipe}
           onPointerUp={endSwipe}
           onPointerCancel={endSwipe}
+          onClick={handleMediaClick}
         >
           <img
             src={photos[photo]}
@@ -241,14 +559,27 @@ function ProjectDialog({
             loading="eager"
             draggable="false"
           />
+          <button
+            type="button"
+            className="project-dialog__expand"
+            ref={expandRef}
+            onClick={(event) => {
+              event.stopPropagation()
+              openLightbox()
+            }}
+            aria-label={`Ver foto ${photo + 1} de ${work.title} em tela cheia`}
+            title="Tela cheia"
+          >
+            <ArrowsOutSimple size={18} weight="bold" aria-hidden="true" />
+          </button>
           {photoTotal > 1 && (
             <div className="project-dialog__media-controls">
               <button type="button" onClick={() => showPhoto(photo - 1)} aria-label={`Foto anterior de ${work.title}`}>
-                {'←\uFE0E'}
+                <ArrowLeft size={16} weight="bold" aria-hidden="true" />
               </button>
               <span aria-live="polite">{String(photo + 1).padStart(2, '0')} / {String(photoTotal).padStart(2, '0')}</span>
               <button type="button" onClick={() => showPhoto(photo + 1)} aria-label={`Próxima foto de ${work.title}`}>
-                {'→\uFE0E'}
+                <ArrowRight size={16} weight="bold" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -267,18 +598,24 @@ function ProjectDialog({
           </div>
           <h2 id="project-dialog-title">{work.title}</h2>
 
-          {(work.direction || work.script) && (
+          {hasCredits && (
             <dl className="project-dialog__credits">
-              {work.direction && (
+              {direction && (
                 <div>
                   <dt>Direção</dt>
-                  <dd>{work.direction}</dd>
+                  <dd>{direction}</dd>
                 </div>
               )}
-              {work.script && (
+              {script && (
                 <div>
                   <dt>{work.category === 'audiovisual' ? 'Roteiro' : 'Texto'}</dt>
-                  <dd>{work.script}</dd>
+                  <dd>{script}</dd>
+                </div>
+              )}
+              {venue && (
+                <div>
+                  <dt>Local</dt>
+                  <dd>{venue}</dd>
                 </div>
               )}
             </dl>
@@ -312,15 +649,31 @@ function ProjectDialog({
           <p className="project-dialog__hint">
             {photoTotal > 1
               ? mobile
-                ? 'Arraste para o lado para passar as fotos'
-                : 'Use ←\uFE0E →\uFE0E para passar as fotos · ESC para fechar'
+                ? 'Toque na foto para tela cheia · arraste para o lado'
+                : (
+                  <>
+                    Clique na foto para tela cheia ·{' '}
+                    <ArrowLeft className="inline-icon" size="1.1em" weight="bold" aria-hidden="true" />{' '}
+                    <ArrowRight className="inline-icon" size="1.1em" weight="bold" aria-hidden="true" /> para passar · ESC para fechar
+                  </>
+                )
               : mobile
                 ? ''
-                : 'ESC para fechar'}
+                : 'Clique na foto para tela cheia · ESC para fechar'}
           </p>
         </div>
       </div>
       </div>
+      {lightboxOpen && (
+        <PhotoLightbox
+          photos={photos}
+          index={photo}
+          title={work.title}
+          alt={work.alt}
+          onChange={showPhoto}
+          onClose={closeLightbox}
+        />
+      )}
     </>
   )
 }
@@ -537,7 +890,17 @@ export default function WorksSection({ works }) {
         <header className="works__head">
           <p className="section-label">03 / TRABALHOS</p>
           <h2 id="works-title" className="brush-title">Trabalhos <sup>{String(visibleWorks.length).padStart(2, '0')}</sup></h2>
-          <p className="works__hint">{pinned ? 'ROLE PARA O LADO · SETAS ←\uFE0E →\uFE0E' : 'TOQUE PARA ABRIR'}</p>
+          <p className="works__hint">
+            {pinned
+              ? (
+                <>
+                  ROLE PARA O LADO · SETAS{' '}
+                  <ArrowLeft className="inline-icon" size="1.1em" weight="bold" aria-hidden="true" />{' '}
+                  <ArrowRight className="inline-icon" size="1.1em" weight="bold" aria-hidden="true" />
+                </>
+              )
+              : 'TOQUE PARA ABRIR'}
+          </p>
           <div className="works__filter" role="tablist" aria-label="Filtrar trabalhos">
             {FILTERS.map((option) => (
               <button
@@ -591,19 +954,21 @@ export default function WorksSection({ works }) {
                   <span className="work-card__caption">
                     <span className="work-card__title">{work.title}</span>
                     <span className="work-card__meta">{work.medium}</span>
+                    {work.venue?.trim() && <span className="work-card__venue">{work.venue.trim()}</span>}
                     <span className="work-card__print">
                       {work.year && <span className="work-card__print-year">{work.year}</span>}
-                      {work.direction && <span><b>Direção:</b> {work.direction}</span>}
-                      {work.script && (
-                        <span><b>{work.category === 'audiovisual' ? 'Roteiro' : 'Texto'}:</b> {work.script}</span>
+                      {work.direction?.trim() && <span><b>Direção:</b> {work.direction.trim()}</span>}
+                      {work.script?.trim() && (
+                        <span><b>{work.category === 'audiovisual' ? 'Roteiro' : 'Texto'}:</b> {work.script.trim()}</span>
                       )}
+                      {work.venue?.trim() && <span><b>Local:</b> {work.venue.trim()}</span>}
                       {work.description && <span>{work.description}</span>}
                     </span>
                   </span>
                   <span className="work-card__bar" aria-hidden="true">
                     <span className="work-card__bar-default">BORA VER</span>
                     <span className="work-card__bar-hover">BORA VER</span>
-                    <span>{'↗\uFE0E'}</span>
+                    <ArrowUpRight size={18} weight="bold" aria-hidden="true" />
                   </span>
                 </button>
               )

@@ -99,6 +99,7 @@ export const works = [
     title: 'A Divina Tragicomédia de Dionísio',
     year: '2024',
     medium: 'Teatro',
+    venue: 'Teatro Municipal Paschoal Carlos Magno',
     direction: 'Vitor Mendes',
     script: 'Grupo Asas de Papel Produções',
     description:
@@ -119,6 +120,7 @@ export const works = [
     title: 'A História é uma História',
     year: '2024',
     medium: 'Teatro',
+    venue: 'Teatro Municipal Paschoal Carlos Magno',
     direction: 'Fernando Rodembuch',
     script: 'Millôr Fernandes',
     description:
@@ -141,6 +143,7 @@ export const works = [
     title: 'Teicoscopia ou Vaudeville do Horror',
     year: '2025',
     medium: 'Teatro',
+    venue: 'Teatro Barracão Encena',
     direction: 'João Mauro Cruz',
     script: 'Criação do grupo',
     description:
@@ -161,6 +164,7 @@ export const works = [
     title: 'Elas não Usam Black-Tie',
     year: '2026',
     medium: 'Teatro',
+    venue: 'Teatro Barracão Encena',
     direction: 'Felipe Renã',
     script: 'Adaptação de Gianfrancesco Guarnieri',
     description:
@@ -176,6 +180,28 @@ export const works = [
     alt: 'Elenco de Elas não Usam Black-Tie em cena',
     ratio: '3 / 2',
     focus: '50% 45%',
+  },
+  {
+    id: 'apocalipse',
+    category: 'teatro',
+    title: 'Apocalipse',
+    year: '2026',
+    medium: 'Teatro',
+    venue: 'Teatro Barracão Encena',
+    description:
+      'Peça apresentada no 31° Festival Alunos EnCena na escola de teatro Barracão Encena.',
+    images: [
+      '/images/apocalipse-1.webp',
+      '/images/apocalipse-2.webp',
+      '/images/apocalipse-3.webp',
+      '/images/apocalipse-4.webp',
+      '/images/apocalipse-5.webp',
+      '/images/apocalipse-6.webp',
+      '/images/apocalipse-7.webp',
+    ],
+    alt: 'Elenco de Apocalipse em cena no 31° Festival Alunos EnCena',
+    ratio: '3 / 2',
+    focus: '50% 35%',
   },
 ]
 
